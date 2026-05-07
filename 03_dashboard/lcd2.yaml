@@ -1,0 +1,185 @@
+esphome:
+  name: esphome-display-1
+  friendly_name: ESPHome Display 1
+  on_boot:
+    priority: 600
+    then:
+      - light.turn_on: display_backlight
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DEFAULT_CPU_FREQ_240: "y"
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
+      CONFIG_SPIRAM_RODATA: y
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: !secret fallback_ssid
+    password: !secret fallback_password
+
+captive_portal:
+
+spi:
+  clk_pin: GPIO39
+  mosi_pin: GPIO38
+  miso_pin: GPIO40
+
+i2c:
+  sda: GPIO48
+  scl: GPIO47
+  frequency: 100000
+  scan: true
+
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin: GPIO1
+    frequency: 1000 Hz
+
+light:
+  - platform: monochromatic
+    id: display_backlight
+    name: "Display Backlight"
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+
+binary_sensor:
+  - platform: homeassistant
+    id: ha_window_contact
+    entity_id: binary_sensor.fenster_4_contact
+
+sensor:
+  - platform: homeassistant
+    id: ha_temp_temperature
+    entity_id: sensor.temp_temperature
+  - platform: homeassistant
+    id: ha_temp_humidity
+    entity_id: sensor.temp_humidity
+
+switch:
+  - platform: template
+    id: display_action_toggle
+    name: "Display Action Toggle"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+display:
+  - platform: st7789v
+    id: my_display
+    model: Custom
+    width: 240
+    height: 320
+    offset_width: 0
+    offset_height: 0
+    cs_pin: GPIO45
+    dc_pin: GPIO42
+    reset_pin: GPIO41
+    rotation: 90
+    eightbitcolor: true
+    update_interval: 1s
+    lambda: |-
+      const Color bg(245, 245, 245);
+      const Color panel(255, 255, 255);
+      const Color border(207, 216, 220);
+      const Color text_main(55, 71, 79);
+      const Color text_dim(120, 144, 156);
+      const Color ok(76, 175, 80);
+      const Color alarm(239, 83, 80);
+      const Color warn(255, 167, 38);
+
+      it.fill(bg);
+      it.filled_rectangle(0, 0, 320, 44, Color(236, 239, 241));
+      it.line(0, 43, 319, 43, border);
+      it.print(12, 8, id(font_title), text_main, "Dashboard");
+
+      it.filled_rectangle(12, 56, 146, 88, panel);
+      it.rectangle(12, 56, 146, 88, border);
+      it.print(20, 64, id(font_small), text_dim, "Fenster4");
+
+      if (id(ha_window_contact).has_state()) {
+        if (id(ha_window_contact).state) {
+          it.print(20, 98, id(font_status), alarm, "OFFEN");
+        } else {
+          it.print(20, 98, id(font_status), ok, "ZU");
+        }
+      } else {
+        it.print(20, 98, id(font_status), warn, "UNBEKANNT");
+      }
+
+      it.filled_rectangle(162, 56, 146, 88, panel);
+      it.rectangle(162, 56, 146, 88, border);
+      it.print(170, 62, id(font_small), text_dim, "Temp");
+      if (id(ha_temp_temperature).has_state()) {
+        it.printf(170, 88, id(font_small), text_main, "%.1f C", id(ha_temp_temperature).state);
+      } else {
+        it.print(170, 88, id(font_small), warn, "N/A");
+      }
+      if (id(ha_temp_humidity).has_state()) {
+        it.printf(170, 112, id(font_small), text_main, "%.0f %%", id(ha_temp_humidity).state);
+      } else {
+        it.print(170, 112, id(font_small), warn, "N/A");
+      }
+
+      if (id(display_action_toggle).state) {
+        it.filled_rectangle(18, 166, 284, 64, Color(224, 224, 224));
+        it.filled_rectangle(20, 168, 280, 60, Color(76, 175, 80));
+        it.rectangle(20, 168, 280, 60, Color(255, 255, 255));
+        it.print(160, 186, id(font_button), Color(255, 255, 255), TextAlign::TOP_CENTER, "Aktion");
+      } else {
+        it.filled_rectangle(18, 166, 284, 64, Color(224, 224, 224));
+        it.filled_rectangle(20, 168, 280, 60, Color(66, 133, 244));
+        it.rectangle(20, 168, 280, 60, Color(255, 255, 255));
+        it.print(160, 186, id(font_button), Color(255, 255, 255), TextAlign::TOP_CENTER, "Aktion");
+      }
+
+touchscreen:
+  - platform: cst816
+    id: my_touchscreen
+    interrupt_pin: GPIO46
+    reset_pin: GPIO8
+    address: 0x15
+    on_touch:
+      - lambda: |-
+          if (touch.x >= 20 && touch.x <= 300 && touch.y >= 168 && touch.y <= 228) {
+            id(display_action_toggle).toggle();
+          }
+
+font:
+  - file: "gfonts://Roboto"
+    id: font_small
+    size: 24
+    glyphs: " !\"%()+,-_.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß"
+  - file: "gfonts://Roboto"
+    id: font_title
+    size: 30
+    glyphs: " !\"%()+,-_.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß"
+  - file: "gfonts://Roboto"
+    id: font_status
+    size: 34
+    glyphs: " !\"%()+,-_.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß"
+  - file: "gfonts://Roboto"
+    id: font_button
+    size: 28
+    glyphs: " !\"%()+,-_.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß"
